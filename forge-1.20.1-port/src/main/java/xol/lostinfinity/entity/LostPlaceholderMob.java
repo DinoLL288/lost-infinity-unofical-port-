@@ -41,6 +41,8 @@ public class LostPlaceholderMob extends PathfinderMob {
     private static final String BOSS_PHASE_TAG = "LostBossPhase";
     private static final String LAST_RECOVERED_HEALTH_TAG = "LastRecoveredHealth";
     private static final String RECOVERED_STATE_TAG = "RecoveredState";
+    /** Hard cap on live splitter minions of one family near a parent (see splitMinions). */
+    private static final int MAX_SPLIT_MINIONS_NEARBY = 8;
     private int specialCooldown;
     private int supportCooldown;
     private int ambushCooldown;
@@ -727,7 +729,20 @@ public class LostPlaceholderMob extends PathfinderMob {
     }
 
     private void splitMinions() {
-        for (int i = 0; i < 2; i++) {
+        // Cap total live minions, in the same style as spawnBossMinion: count every
+        // summoned minion of this family already nearby (descendants share the type
+        // and the summonedMinion flag, so they are counted too) and only spawn up
+        // to MAX_SPLIT_MINIONS_NEARBY in total. Without this, each minion spawns
+        // below 50% HP and splits again on the next hit, growing 2 -> 4 -> 8 ...
+        // with no bound.
+        // Same family key as minionFamily(type): first token of the entity id.
+        // (minionFamily takes EntityType<? extends LostPlaceholderMob>, which
+        // this.getType() is not typed as, so derive it from mobId() instead.)
+        String family = mobId().split("_")[0];
+        long nearby = this.level().getEntitiesOfClass(LostPlaceholderMob.class, this.getBoundingBox().inflate(24.0D),
+                mob -> mob != this && mob.summonedMinion && mob.mobId().startsWith(family)).size();
+        int toSpawn = Math.max(0, Math.min(2, MAX_SPLIT_MINIONS_NEARBY - (int) nearby));
+        for (int i = 0; i < toSpawn; i++) {
             LostPlaceholderMob minion = (LostPlaceholderMob) this.getType().create(this.level());
             if (minion == null) {
                 continue;

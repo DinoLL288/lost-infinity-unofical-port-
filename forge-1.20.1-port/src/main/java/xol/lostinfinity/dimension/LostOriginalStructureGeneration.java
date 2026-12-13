@@ -4,10 +4,14 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Random;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
@@ -18,6 +22,7 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -27,6 +32,30 @@ import xol.lostinfinity.registry.ModBlocks;
 @Mod.EventBusSubscriber(modid = LostInfinity.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class LostOriginalStructureGeneration {
     private static final Grid STARFORGE_DUNGEON = Grid.load("data/lostinfinity/structures/predefined/starforge_dungeon.csv");
+
+    // Deferred structure placement. Templates used to be placed directly from
+    // ChunkEvent.Load (placeTemplate with setFinalizeEntities(true)), writing
+    // blocks and finalising entities into neighbour chunks that may not be
+    // loaded yet and forcing re-entrant chunk loading from inside the chunk
+    // loading event — the classic recipe for StackOverflowError / watchdog
+    // kills. Instead, chunk load only enqueues the work; a server-tick handler
+    // runs it once the target chunk and every chunk a template could spill
+    // into are already FULL. Template choice and placement positions are
+    // unchanged — only when the placement runs.
+    //
+    // Worst-case spill: a template is placed at chunkX*16+8, a galaxy extra
+    // structure can shift it a further +31 blocks, and a 32-wide template then
+    // extends another 32 blocks, reaching chunkX*16+71 — four chunks past the
+    // target in +x. Radius 4 covers every template in this file with margin.
+    private static final int PLACEMENT_AREA_RADIUS_CHUNKS = 4;
+    /** Give up on a queued placement after this many ticks (30 s) so the queue cannot grow without bound. */
+    private static final int MAX_PLACEMENT_WAIT_TICKS = 600;
+    /** Cap placements per tick so a teleport-in burst spreads across ticks instead of spiking one. */
+    private static final int MAX_PLACEMENTS_PER_TICK = 4;
+    private static final List<PendingPlacement> PENDING_PLACEMENTS = new ArrayList<>();
+
+    private record PendingPlacement(ServerLevel level, int chunkX, int chunkZ, int enqueuedTick, Runnable work) {
+    }
 
     private LostOriginalStructureGeneration() {
     }
@@ -45,20 +74,73 @@ public final class LostOriginalStructureGeneration {
         int chunkX = chunk.getPos().x;
         int chunkZ = chunk.getPos().z;
         if ("cartographerrealmtop".equals(dimension)) {
-            generateCartographer(level, chunkX, chunkZ, Floor.TOP);
+            queuePlacement(level, chunkX, chunkZ, () -> generateCartographer(level, chunkX, chunkZ, Floor.TOP));
         } else if ("cartographerrealmmid".equals(dimension)) {
-            generateCartographer(level, chunkX, chunkZ, Floor.MID);
+            queuePlacement(level, chunkX, chunkZ, () -> generateCartographer(level, chunkX, chunkZ, Floor.MID));
         } else if ("cartographerrealmbot".equals(dimension)) {
-            generateCartographer(level, chunkX, chunkZ, Floor.BOT);
-            generatePuzzleMasterOrigin(level, chunkX, chunkZ);
+            queuePlacement(level, chunkX, chunkZ, () -> {
+                generateCartographer(level, chunkX, chunkZ, Floor.BOT);
+                generatePuzzleMasterOrigin(level, chunkX, chunkZ);
+            });
         } else if ("nonexistence".equals(dimension)) {
-            generateNonexistenceGalaxy(level, chunkX, chunkZ);
+            // Galaxy templates are deferred; the terrain skin / decor below only
+            // touches this chunk and still runs on chunk load as before.
+            queuePlacement(level, chunkX, chunkZ, () -> generateNonexistenceGalaxy(level, chunkX, chunkZ));
             generateNonexistenceDecor(level, chunkX, chunkZ);
         } else if ("infinitemurk".equals(dimension)) {
             generateInfiniteMurkDecor(level, chunkX, chunkZ);
         } else if ("shadowsea".equals(dimension)) {
             generateShadowSeaDecor(level, chunkX, chunkZ);
         }
+    }
+
+    private static void queuePlacement(ServerLevel level, int chunkX, int chunkZ, Runnable work) {
+        PENDING_PLACEMENTS.add(new PendingPlacement(level, chunkX, chunkZ, level.getServer().getTickCount(), work));
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || PENDING_PLACEMENTS.isEmpty()) {
+            return;
+        }
+        int placed = 0;
+        Iterator<PendingPlacement> it = PENDING_PLACEMENTS.iterator();
+        while (it.hasNext()) {
+            PendingPlacement pending = it.next();
+            ServerLevel level = pending.level();
+            MinecraftServer server = level.getServer();
+            if (server == null || server.getLevel(level.dimension()) != level) {
+                // Dimension unloaded (or recreated) while the work was queued; drop it.
+                it.remove();
+                continue;
+            }
+            if (server.getTickCount() - pending.enqueuedTick() > MAX_PLACEMENT_WAIT_TICKS) {
+                // Neighbours never loaded; drop rather than stall the queue forever.
+                it.remove();
+                continue;
+            }
+            if (!isPlacementAreaLoaded(level, pending.chunkX(), pending.chunkZ())) {
+                continue;
+            }
+            pending.work().run();
+            it.remove();
+            if (++placed >= MAX_PLACEMENTS_PER_TICK) {
+                break;
+            }
+        }
+    }
+
+    private static boolean isPlacementAreaLoaded(ServerLevel level, int chunkX, int chunkZ) {
+        for (int dx = -PLACEMENT_AREA_RADIUS_CHUNKS; dx <= PLACEMENT_AREA_RADIUS_CHUNKS; dx++) {
+            for (int dz = -PLACEMENT_AREA_RADIUS_CHUNKS; dz <= PLACEMENT_AREA_RADIUS_CHUNKS; dz++) {
+                // load=false: look up only, never force a chunk to load here.
+                ChunkAccess chunk = level.getChunk(chunkX + dx, chunkZ + dz, ChunkStatus.FULL, false);
+                if (chunk == null || !chunk.getStatus().isOrAfter(ChunkStatus.FULL)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static void generateInfiniteMurkDecor(ServerLevel level, int chunkX, int chunkZ) {
@@ -286,7 +368,13 @@ public final class LostOriginalStructureGeneration {
         if (random.nextInt(280) == 45) {
             BlockPos pos = seaFloorTop(level, baseX + 8 + random.nextInt(8), baseZ + 8 + random.nextInt(8));
             if (pos != null) {
-                placeTemplate(level, "sea/pearl_house", pos, randomRotation(random), random);
+                // Template placement is deferred like the other structures: it
+                // must not run during chunk load, where it could spill into
+                // unloaded neighbour chunks. Template, position and rotation
+                // are chosen here and captured; only the placement is deferred.
+                Rotation rotation = randomRotation(random);
+                Random placementRandom = seededRandom(level, chunkX, chunkZ);
+                queuePlacement(level, chunkX, chunkZ, () -> placeTemplate(level, "sea/pearl_house", pos, rotation, placementRandom));
             }
         }
     }
