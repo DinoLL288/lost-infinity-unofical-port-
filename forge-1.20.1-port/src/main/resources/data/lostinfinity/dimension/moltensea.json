@@ -2,7 +2,7 @@
   "type": "lostinfinity:moltensea",
   "generator": {
     "type": "minecraft:noise",
-    "settings": "minecraft:overworld",
+    "settings": "lostinfinity:moltensea",
     "biome_source": {
       "type": "minecraft:fixed",
       "biome": "lostinfinity:moltensea"
