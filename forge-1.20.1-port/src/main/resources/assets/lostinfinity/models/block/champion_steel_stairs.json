@@ -1,4 +1,4 @@
-﻿{
+{
     "parent": "minecraft:block/stairs",
     "textures": {
         "bottom": "lostinfinity:block/champion_steel_floor",

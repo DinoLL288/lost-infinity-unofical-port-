@@ -1,4 +1,4 @@
-﻿{
+{
 	"parent": "minecraft:block/cross",
 	"textures": {
 		"cross": "lostinfinity:block/killer_vine_stage1"

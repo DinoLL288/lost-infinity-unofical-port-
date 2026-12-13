@@ -1,4 +1,4 @@
-﻿{
+{
     "parent": "minecraft:block/cube_column",
     "textures": {
         "end": "lostinfinity:block/forgeshroom_stem_top",

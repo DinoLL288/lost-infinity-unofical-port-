@@ -1,4 +1,4 @@
-﻿{
+{
     "parent": "minecraft:block/stairs",
     "textures": {
         "bottom": "lostinfinity:block/arena_brick_yellow",

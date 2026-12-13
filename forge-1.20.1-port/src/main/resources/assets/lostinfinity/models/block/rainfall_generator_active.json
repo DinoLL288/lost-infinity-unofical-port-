@@ -1,4 +1,4 @@
-﻿{
+{
 	"parent": "minecraft:block/cube_all",
 	"textures": {
 		"particle": "lostinfinity:block/rainfall_generator_side_active",

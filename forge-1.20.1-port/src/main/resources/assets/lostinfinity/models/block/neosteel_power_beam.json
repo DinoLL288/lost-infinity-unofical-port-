@@ -1,4 +1,4 @@
-﻿{
+{
     "parent": "minecraft:block/cube_column",
     "textures": {
         "end": "lostinfinity:block/neosteel_power_beam_top",
