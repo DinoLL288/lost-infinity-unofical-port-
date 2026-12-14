@@ -12,6 +12,26 @@
   },
   "spawners": {},
   "spawn_costs": {},
-  "carvers": {},
-  "features": []
+  "carvers": {
+    "air": [
+      "minecraft:cave",
+      "minecraft:canyon"
+    ]
+  },
+  "features": [
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      "lostinfinity:ore_exothermite_ore",
+      "lostinfinity:ore_emberium_ore"
+    ],
+    [],
+    [],
+    [],
+    []
+  ]
 }

@@ -2,7 +2,7 @@
   "type": "lostinfinity:cartographerrealmmid",
   "generator": {
     "type": "minecraft:noise",
-    "settings": "minecraft:overworld",
+    "settings": "lostinfinity:cartographerrealmmid",
     "biome_source": {
       "type": "minecraft:fixed",
       "biome": "lostinfinity:cartographerrealm"
