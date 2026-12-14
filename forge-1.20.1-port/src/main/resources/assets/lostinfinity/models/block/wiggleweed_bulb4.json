@@ -1,4 +1,4 @@
-﻿{
+{
 	"parent": "minecraft:block/cross",
 	"textures": {
 		"cross": "lostinfinity:block/wiggleweed_bulb4"

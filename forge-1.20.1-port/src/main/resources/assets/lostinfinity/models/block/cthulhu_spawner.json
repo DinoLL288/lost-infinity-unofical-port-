@@ -1,4 +1,4 @@
-﻿{
+{
 	"parent": "minecraft:block/orientable",
 	"textures": {
 		"top": "lostinfinity:block/cthulhu_spawner_top",

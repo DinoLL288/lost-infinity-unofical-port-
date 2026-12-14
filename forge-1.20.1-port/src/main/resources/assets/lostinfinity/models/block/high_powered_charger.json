@@ -1,4 +1,4 @@
-﻿{
+{
     "parent": "minecraft:block/cube",
     "textures": {
     	"particle": "lostinfinity:block/high_powered_charger_side",

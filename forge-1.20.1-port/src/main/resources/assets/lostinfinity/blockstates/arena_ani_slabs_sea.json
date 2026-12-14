@@ -1,4 +1,4 @@
-﻿{
+{
   "variants": {
     "type=bottom,waterlogged=false": { "model": "lostinfinity:block/arena_ani_slabs_sea" },
     "type=bottom,waterlogged=true": { "model": "lostinfinity:block/arena_ani_slabs_sea" },

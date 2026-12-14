@@ -34,6 +34,14 @@ public final class ModArmorMaterials {
 
     public static ArmorMaterial forItemName(String name) {
         String normalized = normalize(name);
+        // Exact match first: a plain startsWith scan would match a base set
+        // ("blightcyst") before its prime variant ("blightcyst_prime"), since
+        // base sets are registered first, and prime pieces would get the
+        // wrong armour layer texture.
+        ArmorMaterial exact = MATERIALS.get(normalized);
+        if (exact != null) {
+            return exact;
+        }
         for (Map.Entry<String, ArmorMaterial> entry : MATERIALS.entrySet()) {
             if (normalized.startsWith(entry.getKey())) {
                 return entry.getValue();

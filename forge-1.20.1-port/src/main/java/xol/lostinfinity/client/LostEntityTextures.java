@@ -8,7 +8,7 @@ import net.minecraft.world.entity.Entity;
 import xol.lostinfinity.LostInfinity;
 
 public final class LostEntityTextures {
-    private static final ResourceLocation FALLBACK = new ResourceLocation(LostInfinity.MODID, "textures/entity/deviantbear.png");
+    private static final ResourceLocation FALLBACK = new ResourceLocation(LostInfinity.MODID, "textures/entity/deviant/deviantbear.png");
     private static final Map<String, ResourceLocation> TEXTURES = new HashMap<>();
     private static final Map<String, ResourceLocation> RESOLVED = new HashMap<>();
 
