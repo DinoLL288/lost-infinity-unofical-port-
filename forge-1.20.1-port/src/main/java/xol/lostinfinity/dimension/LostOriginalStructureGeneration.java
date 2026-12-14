@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -48,13 +47,19 @@ public final class LostOriginalStructureGeneration {
     // extends another 32 blocks, reaching chunkX*16+71 — four chunks past the
     // target in +x. Radius 4 covers every template in this file with margin.
     private static final int PLACEMENT_AREA_RADIUS_CHUNKS = 4;
+    /**
+     * Terrain skinning and decor only write inside the owning chunk, except for
+     * tree canopies, which can reach one chunk out. Waiting for a radius of 4
+     * would delay (or drop) cosmetic work behind unloaded neighbours.
+     */
+    private static final int DECOR_AREA_RADIUS_CHUNKS = 1;
     /** Give up on a queued placement after this many ticks (30 s) so the queue cannot grow without bound. */
     private static final int MAX_PLACEMENT_WAIT_TICKS = 600;
     /** Cap placements per tick so a teleport-in burst spreads across ticks instead of spiking one. */
     private static final int MAX_PLACEMENTS_PER_TICK = 4;
     private static final List<PendingPlacement> PENDING_PLACEMENTS = new ArrayList<>();
 
-    private record PendingPlacement(ServerLevel level, int chunkX, int chunkZ, int enqueuedTick, Runnable work) {
+    private record PendingPlacement(ServerLevel level, int chunkX, int chunkZ, int enqueuedTick, int radiusChunks, Runnable work) {
     }
 
     private LostOriginalStructureGeneration() {
@@ -83,19 +88,29 @@ public final class LostOriginalStructureGeneration {
                 generatePuzzleMasterOrigin(level, chunkX, chunkZ);
             });
         } else if ("nonexistence".equals(dimension)) {
-            // Galaxy templates are deferred; the terrain skin / decor below only
-            // touches this chunk and still runs on chunk load as before.
+            // Galaxy templates need the full spill radius; the terrain skin and
+            // decor below only touch this chunk (plus tree canopies one chunk
+            // out). Both must stay off ChunkEvent.Load: reading a block there
+            // blocks forever on the chunk that is still being finalised.
             queuePlacement(level, chunkX, chunkZ, () -> generateNonexistenceGalaxy(level, chunkX, chunkZ));
-            generateNonexistenceDecor(level, chunkX, chunkZ);
+            queueDecor(level, chunkX, chunkZ, () -> generateNonexistenceDecor(level, chunkX, chunkZ));
         } else if ("infinitemurk".equals(dimension)) {
-            generateInfiniteMurkDecor(level, chunkX, chunkZ);
+            queueDecor(level, chunkX, chunkZ, () -> generateInfiniteMurkDecor(level, chunkX, chunkZ));
         } else if ("shadowsea".equals(dimension)) {
-            generateShadowSeaDecor(level, chunkX, chunkZ);
+            queueDecor(level, chunkX, chunkZ, () -> generateShadowSeaDecor(level, chunkX, chunkZ));
         }
     }
 
     private static void queuePlacement(ServerLevel level, int chunkX, int chunkZ, Runnable work) {
-        PENDING_PLACEMENTS.add(new PendingPlacement(level, chunkX, chunkZ, level.getServer().getTickCount(), work));
+        queuePlacement(level, chunkX, chunkZ, PLACEMENT_AREA_RADIUS_CHUNKS, work);
+    }
+
+    private static void queueDecor(ServerLevel level, int chunkX, int chunkZ, Runnable work) {
+        queuePlacement(level, chunkX, chunkZ, DECOR_AREA_RADIUS_CHUNKS, work);
+    }
+
+    private static void queuePlacement(ServerLevel level, int chunkX, int chunkZ, int radiusChunks, Runnable work) {
+        PENDING_PLACEMENTS.add(new PendingPlacement(level, chunkX, chunkZ, level.getServer().getTickCount(), radiusChunks, work));
     }
 
     @SubscribeEvent
@@ -104,35 +119,37 @@ public final class LostOriginalStructureGeneration {
             return;
         }
         int placed = 0;
-        Iterator<PendingPlacement> it = PENDING_PLACEMENTS.iterator();
-        while (it.hasNext()) {
-            PendingPlacement pending = it.next();
+        // Snapshot: running a placement can load neighbour chunks, which fires
+        // ChunkEvent.Load and enqueues more work. Iterating the live list and
+        // calling Iterator.remove() after that threw ConcurrentModificationException
+        // and killed the server. New work is picked up on the next tick.
+        for (PendingPlacement pending : List.copyOf(PENDING_PLACEMENTS)) {
             ServerLevel level = pending.level();
             MinecraftServer server = level.getServer();
             if (server == null || server.getLevel(level.dimension()) != level) {
                 // Dimension unloaded (or recreated) while the work was queued; drop it.
-                it.remove();
+                PENDING_PLACEMENTS.remove(pending);
                 continue;
             }
             if (server.getTickCount() - pending.enqueuedTick() > MAX_PLACEMENT_WAIT_TICKS) {
                 // Neighbours never loaded; drop rather than stall the queue forever.
-                it.remove();
+                PENDING_PLACEMENTS.remove(pending);
                 continue;
             }
-            if (!isPlacementAreaLoaded(level, pending.chunkX(), pending.chunkZ())) {
+            if (!isPlacementAreaLoaded(level, pending.chunkX(), pending.chunkZ(), pending.radiusChunks())) {
                 continue;
             }
             pending.work().run();
-            it.remove();
+            PENDING_PLACEMENTS.remove(pending);
             if (++placed >= MAX_PLACEMENTS_PER_TICK) {
                 break;
             }
         }
     }
 
-    private static boolean isPlacementAreaLoaded(ServerLevel level, int chunkX, int chunkZ) {
-        for (int dx = -PLACEMENT_AREA_RADIUS_CHUNKS; dx <= PLACEMENT_AREA_RADIUS_CHUNKS; dx++) {
-            for (int dz = -PLACEMENT_AREA_RADIUS_CHUNKS; dz <= PLACEMENT_AREA_RADIUS_CHUNKS; dz++) {
+    private static boolean isPlacementAreaLoaded(ServerLevel level, int chunkX, int chunkZ, int radiusChunks) {
+        for (int dx = -radiusChunks; dx <= radiusChunks; dx++) {
+            for (int dz = -radiusChunks; dz <= radiusChunks; dz++) {
                 // load=false: look up only, never force a chunk to load here.
                 ChunkAccess chunk = level.getChunk(chunkX + dx, chunkZ + dz, ChunkStatus.FULL, false);
                 if (chunk == null || !chunk.getStatus().isOrAfter(ChunkStatus.FULL)) {
@@ -406,8 +423,14 @@ public final class LostOriginalStructureGeneration {
     }
 
     private static boolean isMinecraftTerrain(BlockState state) {
+        // Fluids are part of the sea, not the sea floor. Treating water as
+        // terrain turned the top four water layers of shadowsea into seasand
+        // and left the dimension with a dry basin.
+        if (state.isAir() || !state.getFluidState().isEmpty()) {
+            return false;
+        }
         ResourceLocation location = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        return "minecraft".equals(location.getNamespace()) && !state.isAir();
+        return "minecraft".equals(location.getNamespace());
     }
 
     private static BlockPos seaFloorTop(ServerLevel level, int x, int z) {
