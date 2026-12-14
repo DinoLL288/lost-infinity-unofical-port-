@@ -337,6 +337,7 @@
   },
   "ore_veins_enabled": false,
   "sea_level": -64,
+  "spawn_target": [],
   "surface_rule": {
     "type": "minecraft:sequence",
     "sequence": [
