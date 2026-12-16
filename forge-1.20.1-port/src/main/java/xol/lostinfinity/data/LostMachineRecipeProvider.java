@@ -161,7 +161,7 @@ public class LostMachineRecipeProvider implements DataProvider {
                 "incadium", "noxerium", "olysium", "detherium", "phytrosium", "xerovium"};
         for (String material : materials) {
             addMachineWithInputCount(recipes, "pickchargingtable_forge_fire_pickaxe_" + material, "pickchargingtable",
-                    "reactive_crystal_" + material, 10, "forge_fire_pickaxe", "", "forge_fire_pickaxe", 1,
+                    "reactive_crystal_" + material, 10, "forgefirepickaxe", "", "forgefirepickaxe", 1,
                     120, 220, false, "{" + material + ":250}");
         }
     }
