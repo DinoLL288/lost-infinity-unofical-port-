@@ -1,5 +1,5 @@
 {
   "variants": {
-    "": { "model": "minecraft:block/stone" }
+    "": { "model": "lostinfinity:block/rift_entangled_tile_0" }
   }
 }

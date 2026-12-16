@@ -1,5 +1,5 @@
 {
   "variants": {
-    "": { "model": "minecraft:block/stone" }
+    "": { "model": "lostinfinity:block/rhythm_button_active" }
   }
 }

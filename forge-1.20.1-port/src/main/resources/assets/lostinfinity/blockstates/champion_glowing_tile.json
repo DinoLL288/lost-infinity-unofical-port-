@@ -1,5 +1,5 @@
 {
   "variants": {
-    "": { "model": "minecraft:block/stone" }
+    "": { "model": "lostinfinity:block/champion_glowing_tile_0" }
   }
 }

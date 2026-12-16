@@ -1,5 +1,5 @@
 {
   "variants": {
-    "": { "model": "minecraft:block/stone" }
+    "": { "model": "lostinfinity:block/timeline_stabilizer_console_0" }
   }
 }

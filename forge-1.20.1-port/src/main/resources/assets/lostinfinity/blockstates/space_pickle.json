@@ -1,5 +1,5 @@
 {
   "variants": {
-    "": { "model": "minecraft:block/stone" }
+    "": { "model": "lostinfinity:block/space_pickle_stage1" }
   }
 }
