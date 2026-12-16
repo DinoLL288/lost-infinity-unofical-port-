@@ -127,7 +127,10 @@ public class LostPlaceholderMob extends PathfinderMob {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        this.fuseTicks = tag.getInt(FUSE_TAG);
+        // Missing tag must mean "not primed" (-1). getInt() returns 0 for absent
+        // keys, which armed every freshly-summoned/loaded mob and made it explode
+        // after 30 ticks (and broke runtime checks like the splitter-cap test).
+        this.fuseTicks = tag.contains(FUSE_TAG) ? tag.getInt(FUSE_TAG) : -1;
         this.summonedMinion = tag.getBoolean(SUMMONED_MINION_TAG);
         this.bossPhase = Math.max(1, tag.getInt(BOSS_PHASE_TAG));
         this.recoveredState = tag.getInt(RECOVERED_STATE_TAG);
